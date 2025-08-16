@@ -47,7 +47,7 @@ func Release(ref C.CFTypeRef) {
 // Release(ref).
 func BytesToCFData(b []byte) (C.CFDataRef, error) {
 	if uint64(len(b)) > math.MaxUint32 {
-		return 0, errors.New("Data is too large")
+		return 0, errors.New("data is too large")
 	}
 	var p *C.UInt8
 	if len(b) > 0 {
@@ -113,10 +113,10 @@ func Int32ToCFNumber(u int32) C.CFNumberRef {
 // Release(ref).
 func StringToCFString(s string) (C.CFStringRef, error) {
 	if !utf8.ValidString(s) {
-		return 0, errors.New("Invalid UTF-8 string")
+		return 0, errors.New("invalid UTF-8 string")
 	}
 	if uint64(len(s)) > math.MaxUint32 {
-		return 0, errors.New("String is too large")
+		return 0, errors.New("string is too large")
 	}
 
 	bytes := []byte(s)
@@ -185,7 +185,7 @@ func ConvertMapToCFDictionary(attr map[string]interface{}) (C.CFDictionaryRef, e
 		var valueRef C.CFTypeRef
 		switch val := i.(type) {
 		default:
-			return 0, fmt.Errorf("Unsupported value type: %v", reflect.TypeOf(i))
+			return 0, fmt.Errorf("unsupported value type: %v", reflect.TypeOf(i))
 		case *AuthenticationContext:
 			// Ignore this, the pointer can't be added to the dictionary
 			// This value is used within the QueryItemRef functions
@@ -281,7 +281,7 @@ func Convert(ref C.CFTypeRef) (interface{}, error) {
 		return false, nil
 	}
 
-	return nil, fmt.Errorf("Invalid type: %s", CFTypeDescription(ref))
+	return nil, fmt.Errorf("invalid type: %s", CFTypeDescription(ref))
 }
 
 // ConvertCFDictionary converts a CFDictionary to map (deep).

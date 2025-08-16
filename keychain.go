@@ -20,13 +20,13 @@ typedef struct {
 	int AllowableReuseDuration;
 } LAContextOptions;
 
-static LAContext* CreateLAContext(LAContextOptions options) {
+static CFTypeRef CreateLAContextCF(LAContextOptions options) {
 	LAContext *context = [[LAContext alloc] init];
 	context.touchIDAuthenticationAllowableReuseDuration = options.AllowableReuseDuration;
-	return context;
+	return (__bridge CFTypeRef)context;
 }
 
-static CFDictionaryRef AddContextToQuery(CFDictionaryRef query, LAContext *context) {
+static CFDictionaryRef AddContextToQueryCF(CFDictionaryRef query, CFTypeRef context) {
 	CFMutableDictionaryRef newQuery = CFDictionaryCreateMutableCopy(kCFAllocatorDefault, 0, query);
 	CFDictionarySetValue(newQuery, kSecUseAuthenticationContext, context);
 
@@ -58,6 +58,7 @@ int isAppBinary() {
 import "C"
 import (
 	"fmt"
+	"runtime"
 	"time"
 )
 
@@ -65,7 +66,7 @@ import (
 type Error int
 
 type AuthenticationContext struct {
-	ptr *C.LAContext
+	ptr C.CFTypeRef
 }
 
 // LAContextOptions is the options for creating a LAContext
@@ -440,7 +441,16 @@ func (k *Item) SetAccessGroup(ag string) {
 }
 
 func CreateAuthenticationContext(options AuthenticationContextOptions) *AuthenticationContext {
-	return &AuthenticationContext{ptr: C.CreateLAContext(C.LAContextOptions{AllowableReuseDuration: C.int(options.AllowableReuseDuration)})}
+	ctx := &AuthenticationContext{ptr: C.CreateLAContextCF(C.LAContextOptions{AllowableReuseDuration: C.int(options.AllowableReuseDuration)})}
+	runtime.SetFinalizer(ctx, func(ac *AuthenticationContext) { ac.Close() })
+	return ctx
+}
+
+func (c *AuthenticationContext) Close() {
+	if c != nil && c.ptr != nilCFType {
+		Release(c.ptr)
+		c.ptr = nilCFType
+	}
 }
 
 func (k *Item) SetAuthenticationContext(context *AuthenticationContext) error {
@@ -457,11 +467,11 @@ func (k *Item) SetAccessControl(flags AccessControlFlags, accessible Accessible)
 		return fmt.Errorf("SetAccessControl is not available, application must be within a signed .app bundle to access the data protection keychain")
 	}
 
-	var err *C.CFErrorRef
-	ac := C.SecAccessControlCreateWithFlags(C.kCFAllocatorDefault, accessibleTypeRef[accessible], C.SecAccessControlCreateFlags(flags), err)
-
-	if err != nil {
-		return fmt.Errorf("failed to create access control: %+v", err)
+	var err C.CFErrorRef
+	ac := C.SecAccessControlCreateWithFlags(C.kCFAllocatorDefault, accessibleTypeRef[accessible], C.SecAccessControlCreateFlags(flags), &err)
+	if err != nilCFError {
+		defer Release(C.CFTypeRef(err))
+		return fmt.Errorf("failed to create access control: %s", CFTypeDescription(C.CFTypeRef(err)))
 	}
 
 	k.attr[AccessControlKey] = ac
@@ -546,7 +556,7 @@ func AddItem(item Item) error {
 
 	context, ok := item.attr[AccessControlKey].(*AuthenticationContext)
 	if ok {
-		cfDict = C.AddContextToQuery(cfDict, context.ptr)
+		cfDict = C.AddContextToQueryCF(cfDict, context.ptr)
 	}
 
 	errCode := C.SecItemAdd(cfDict, nil)
@@ -569,7 +579,7 @@ func UpdateItem(queryItem Item, updateItem Item) error {
 
 	context, ok := queryItem.attr[AccessControlKey].(*AuthenticationContext)
 	if ok {
-		cfDict = C.AddContextToQuery(cfDict, context.ptr)
+		cfDict = C.AddContextToQueryCF(cfDict, context.ptr)
 	}
 
 	errCode := C.SecItemUpdate(cfDict, cfDictUpdate)
@@ -612,7 +622,7 @@ func QueryItemRef(item Item) (C.CFTypeRef, error) {
 
 	context, ok := item.attr[AccessControlKey].(*AuthenticationContext)
 	if ok {
-		cfDict = C.AddContextToQuery(cfDict, context.ptr)
+		cfDict = C.AddContextToQueryCF(cfDict, context.ptr)
 	}
 
 	errCode := C.SecItemCopyMatching(cfDict, &resultsRef) //nolint
@@ -668,7 +678,7 @@ func QueryItem(item Item) ([]QueryResult, error) {
 		item := QueryResult{Data: b}
 		results = append(results, item)
 	} else {
-		return nil, fmt.Errorf("Invalid result type: %s", CFTypeDescription(resultsRef))
+		return nil, fmt.Errorf("invalid result type: %s", CFTypeDescription(resultsRef))
 	}
 
 	return results, nil
@@ -742,7 +752,7 @@ func DeleteItem(item Item) error {
 
 	context, ok := item.attr[AccessControlKey].(*AuthenticationContext)
 	if ok {
-		cfDict = C.AddContextToQuery(cfDict, context.ptr)
+		cfDict = C.AddContextToQueryCF(cfDict, context.ptr)
 	}
 
 	errCode := C.SecItemDelete(cfDict)
@@ -790,7 +800,7 @@ func GetGenericPassword(service string, account string, label string, accessGrou
 		return nil, err
 	}
 	if len(results) > 1 {
-		return nil, fmt.Errorf("Too many results")
+		return nil, fmt.Errorf("too many results")
 	}
 	if len(results) == 1 {
 		return results[0].Data, nil
